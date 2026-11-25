@@ -60,6 +60,12 @@ pipeline {
             # Not restarted after a reboot: run this job again.
             JENKINS_NODE_COOKIE=dontKillMe nohup python3 -u server.py >> app.log 2>&1 &
             echo $! > app.pid
+
+            # Install the Monit check (skipped if monit isn't installed).
+            if command -v monit >/dev/null; then
+              sudo -n cp monit/translate.conf /etc/monit/conf.d/translate.conf
+              sudo -n monit -t && sudo -n monit reload
+            fi
           '''
         }
       }
