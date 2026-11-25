@@ -47,8 +47,10 @@ assert call("PUT", f"/calls/{cid}", {"original": "مرحبا", "translation": "H
 assert call("PUT", f"/calls/{cid}", {"translation": 5})[0] == 400
 assert call("PUT", f"/calls/{cid}", {"marks": ["x"]})[0] == 400
 assert j(call("GET", f"/calls/{cid}"))[1]["marks"] == []
-assert call("PUT", f"/calls/{cid}", {"original": "مرحبا", "translation": "Hallo Welt", "marks": [[3, 5]]})[0] == 200
+assert call("PUT", f"/calls/{cid}", {"original": "مرحبا", "translation": "Hallo Welt", "marks": [[3, 5]], "cost": 0.02})[0] == 200
 assert j(call("GET", f"/calls/{cid}"))[1]["marks"] == [[3, 5]]
+assert call("PUT", f"/calls/{cid}", {"cost": "free"})[0] == 400
+assert j(call("GET", "/calls"))[1][0]["cost"] == 0.02
 assert call("PUT", f"/calls/{cid}", {"title": 5})[0] == 400
 assert call("PUT", f"/calls/{cid}", {"title": " Zahnarzt "})[0] == 200
 renamed = j(call("GET", f"/calls/{cid}"))[1]

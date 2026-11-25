@@ -147,7 +147,7 @@
 const $ = (id) => document.getElementById(id);
 const LANG = { en: "English", ar: "Arabic", de: "German" };
 
-const live = { src: "", out: "", last: {}, marks: [] }; // text of the current call; marks = where each phrase ends on both sides
+const live = { src: "", out: "", last: {}, marks: [], cost: 0 }; // text of the current call; marks = where each phrase ends on both sides
 let pc, ws, recorder, mic, timer, autosave, running = false;
 let callId = null, callLang = null, startedAt = 0, dirty = false, saving = Promise.resolve();
 const SILENCE_LIMIT_MS = 2 * 60 * 1000; // end the call after this long with no speech, so a forgotten session stops billing
@@ -174,6 +174,11 @@ const clock = (sec) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${Strin
 const when = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // Until the user names a call it goes by its first words. ponytail: first 8 words, no sentence detection ("Dr." would fool it)
 const autoName = (text) => text.trim().split(/\s+/).slice(0, 8).join(" ");
+// Cost is an estimate from the published prices; the real bill is on the provider's usage page.
+// Soniox: $2 per million audio tokens (one per 120 ms of audio) and $4 per million text tokens (each piece of text it returns).
+const SONIOX_PER_AUDIO_MS = 2e-6 / 120, SONIOX_PER_TOKEN = 4e-6;
+const OPENAI_PER_MIN = 0.034, OPENAI_ORIGINAL_PER_MIN = 0.017;
+const money = (cost) => (!cost ? "" : cost < 0.005 ? ", under $0.01" : `, about $${cost.toFixed(2)}`);
 const duration = (c) => clock((new Date(c.ended_at) - new Date(c.started_at)) / 1000);
 
 /* ---------- Transcript panes ---------- */
@@ -194,7 +199,7 @@ function render() {
   if (view) {
     $("viewName").value = view.title;
     $("viewName").placeholder = autoName(view.translation) || "Name this call";
-    $("viewMeta").textContent = `${when(view.started_at)}, ${duration(view)}, translated to ${LANG[view.lang] ?? view.lang}`;
+    $("viewMeta").textContent = `${when(view.started_at)}, ${duration(view)}, translated to ${LANG[view.lang] ?? view.lang}${money(view.cost)}`;
     resetDelete();
   }
   $("liveItem").setAttribute("aria-current", !view);
@@ -263,7 +268,7 @@ function save() {
   saving = saving
     .then(async () => {
       if (callId == null) callId = (await api("POST", "/calls", { lang: callLang })).id;
-      await api("PUT", `/calls/${callId}`, { original: live.src, translation: live.out, marks: live.marks });
+      await api("PUT", `/calls/${callId}`, { original: live.src, translation: live.out, marks: live.marks, cost: live.cost });
       await loadCalls();
     })
     .catch((e) => { dirty = true; setStatus(`Could not save the call: ${e.message}`, "error"); });
@@ -281,7 +286,7 @@ async function loadCalls() {
     const title = document.createElement("b"), meta = document.createElement("small"), preview = document.createElement("p");
     title.textContent = c.title || autoName(c.preview) || "Empty call";
     title.dir = "auto";
-    meta.textContent = `${when(c.started_at)}, ${duration(c)}, ${LANG[c.lang] ?? c.lang}`;
+    meta.textContent = `${when(c.started_at)}, ${duration(c)}, ${LANG[c.lang] ?? c.lang}${money(c.cost)}`;
     preview.textContent = c.preview;
     preview.hidden = !c.title; // an unnamed call already shows its first words as the name
     preview.dir = "auto";
@@ -353,7 +358,7 @@ async function start() {
   setStatus("Connecting…");
 
   await saving; // let the previous call finish saving before reusing the state
-  Object.assign(live, { src: "", out: "", last: {}, marks: [] });
+  Object.assign(live, { src: "", out: "", last: {}, marks: [], cost: 0 });
   callId = null;
   callLang = $("lang").value;
   dirty = false;
@@ -388,13 +393,16 @@ async function startSoniox() {
     audio_format: "auto",
     translation: { type: "one_way", target_language: callLang },
   }));
-  let lastKey;
+  let lastKey, tokens = 0, audioMs = 0;
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
     if (msg.error_code) {
       stop();
       return setStatus(`Soniox error: ${msg.error_message}`, "error");
     }
+    audioMs = msg.total_audio_proc_ms ?? audioMs;
+    tokens += (msg.tokens ?? []).filter((tok) => tok.is_final).length;
+    live.cost = audioMs * SONIOX_PER_AUDIO_MS + tokens * SONIOX_PER_TOKEN;
     const tail = { src: "", out: "" };
     for (const tok of msg.tokens ?? []) {
       const key = tok.translation_status === "translation" ? "out" : "src";
@@ -454,6 +462,7 @@ function tick() {
     stop();
     return setStatus("Call ended after 2 minutes without speech.");
   }
+  if (pc) live.cost = (Date.now() - startedAt) / 60000 * (OPENAI_PER_MIN + ($("showSrc").checked ? OPENAI_ORIGINAL_PER_MIN : 0));
   const t = clock((Date.now() - startedAt) / 1000);
   setStatus(`Live ${t}`, "live");
   $("liveSub").textContent = `${t}, translating to ${LANG[callLang]}`;
@@ -473,13 +482,14 @@ function stop() {
     setPending(key, "");
     if (text) append(key, text);
   }
+  if (live.src || live.out) dirty = true; // save the final cost even if no new text arrived
   running = false;
   startedAt = 0;
   $("showSrc").disabled = $("lang").disabled = $("engine").disabled = false;
   $("btn").textContent = "Start call";
   $("btn").classList.add("primary");
   $("liveLabel").textContent = "New call";
-  $("liveSub").textContent = live.out || live.src ? "Last call saved" : "Not started";
+  $("liveSub").textContent = live.out || live.src ? `Last call saved${money(live.cost)}` : "Not started";
   setStatus("Ready");
   save();
 }

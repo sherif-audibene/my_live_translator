@@ -45,6 +45,7 @@ def open_db(path):
     for column in (
         "marks TEXT NOT NULL DEFAULT '[]'",  # where each phrase ends in both texts: [[original_end, translation_end], ...]
         "title TEXT NOT NULL DEFAULT ''",    # name typed by the user; empty = the page shows the first words instead
+        "cost REAL NOT NULL DEFAULT 0",      # estimated cost in dollars, worked out by the page; 0 = unknown
     ):  # columns added after the first release
         try:
             db.execute(f"ALTER TABLE calls ADD COLUMN {column}")
@@ -156,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path == "/calls":
                 q = f"%{parse_qs(query).get('q', [''])[0]}%"
                 rows = db.execute(
-                    """SELECT id, started_at, ended_at, lang, title, substr(translation, 1, 140) AS preview
+                    """SELECT id, started_at, ended_at, lang, title, cost, substr(translation, 1, 140) AS preview
                        FROM calls WHERE translation LIKE ? OR original LIKE ? OR title LIKE ? ORDER BY id DESC""",
                     (q, q, q),
                 ).fetchall()
@@ -187,15 +188,17 @@ class Handler(BaseHTTPRequestHandler):
                         db.commit()
                         return self.reply(200, {"ok": True}) if cur.rowcount else self.reply(404, {"error": "call not found"})
                     original, translation = data.get("original", ""), data.get("translation", "")
-                    marks = data.get("marks", [])
+                    marks, cost = data.get("marks", []), data.get("cost", 0)
+                    if type(cost) not in (int, float) or cost < 0:
+                        return self.reply(400, {"error": "cost must be a number"})
                     if not isinstance(original, str) or not isinstance(translation, str):
                         return self.reply(400, {"error": "original and translation must be text"})
                     if not (isinstance(marks, list) and all(
                             isinstance(m, list) and len(m) == 2 and all(type(n) is int for n in m) for m in marks)):
                         return self.reply(400, {"error": "marks must be a list of number pairs"})
                     cur = db.execute(
-                        "UPDATE calls SET original = ?, translation = ?, marks = ?, ended_at = ? WHERE id = ?",
-                        (original, translation, json.dumps(marks), now(), call_id),
+                        "UPDATE calls SET original = ?, translation = ?, marks = ?, cost = ?, ended_at = ? WHERE id = ?",
+                        (original, translation, json.dumps(marks), cost, now(), call_id),
                     )
                     db.commit()
                     return self.reply(200, {"ok": True}) if cur.rowcount else self.reply(404, {"error": "call not found"})
