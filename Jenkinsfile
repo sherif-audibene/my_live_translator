@@ -46,20 +46,18 @@ pipeline {
             # Never touch the saved calls or the runtime files on the server.
             rsync -a --delete \
               --exclude='.git' --exclude='__pycache__' \
-              --exclude='calls.db' --exclude='app.pid' --exclude='app.log' \
+              --exclude='calls.db' --exclude='app.pid' --exclude='app.log' --exclude='.env' \
               ./ "$DEPLOY_DIR/"
 
             cd "$DEPLOY_DIR"
-            if [ -f app.pid ] && ps -p "$(cat app.pid)" -o args= 2>/dev/null | grep -q server.py; then
-              kill "$(cat app.pid)"
-              sleep 1
-            fi
 
-            # The secrets reach the app through its environment only; nothing is written to disk.
+            # Secrets go to .env (readable by the jenkins user only) so Monit can restart the app after a reboot.
+            (umask 077 && python3 -c 'import os, shlex
+for k in ("OPENAI_API_KEY", "SONIOX_API_KEY", "APP_PASSWORD", "PORT", "PUBLIC_HOST"):
+    print("export %s=%s" % (k, shlex.quote(os.environ[k])))' > .env)
+
             # JENKINS_NODE_COOKIE stops Jenkins from killing the app when the build ends.
-            # Not restarted after a reboot: run this job again.
-            JENKINS_NODE_COOKIE=dontKillMe nohup python3 -u server.py >> app.log 2>&1 &
-            echo $! > app.pid
+            JENKINS_NODE_COOKIE=dontKillMe ./start.sh
 
             # Install the Monit check (skipped if monit isn't installed).
             if command -v monit >/dev/null; then

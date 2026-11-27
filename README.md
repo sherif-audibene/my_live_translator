@@ -43,4 +43,4 @@ One-time setup:
 2. Point an HTTPS hostname at `http://localhost:6304`, for example with a Cloudflare Tunnel ingress. The microphone only works over HTTPS.
 3. Set `PUBLIC_HOST` in the `Jenkinsfile` to that hostname.
 
-The page then asks for the password (any username). The app refuses to start with `PUBLIC_HOST` set and no `APP_PASSWORD`. It is not restarted after a reboot: run the Jenkins job again.
+The page then asks for the password (any username). The app refuses to start with `PUBLIC_HOST` set and no `APP_PASSWORD`. The deploy saves the secrets to `/opt/live-translator/.env` (jenkins-only, mode 600) so Monit can restart the app after a reboot.
