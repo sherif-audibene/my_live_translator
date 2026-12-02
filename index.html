@@ -122,12 +122,14 @@
     </label>
     <label><input type="checkbox" id="showSrc"> Show original</label>
     <label title="Use headphones, or the microphone will pick up the translated voice"><input type="checkbox" id="voice"> Play voice</label>
+    <button class="btn copy">Copy</button>
     <span id="status" role="status">Ready</span>
   </div>
   <div class="bar" id="viewBar" hidden>
     <button id="back" class="btn">Back to live</button>
     <input id="viewName" aria-label="Call name" title="Type a name for this call" maxlength="200">
     <span id="viewMeta"></span>
+    <button class="btn copy">Copy</button>
     <button id="del" class="btn danger">Delete call</button>
   </div>
   <main id="panes" class="single">
@@ -328,6 +330,17 @@ $("viewName").onchange = async () => {
   loadCalls();
 };
 $("back").onclick = $("liveItem").onclick = () => { view = null; render(); };
+
+// Copies the translation, or both sides under headings when the original is showing.
+for (const b of document.querySelectorAll(".copy")) b.onclick = async () => {
+  const src = view ? view.original : $("showSrc").checked && live.src;
+  const out = view ? view.translation : live.out;
+  try {
+    await navigator.clipboard.writeText(src ? `Original:\n${src.trim()}\n\nTranslation:\n${out.trim()}` : out.trim());
+    b.textContent = "Copied";
+  } catch { b.textContent = "Copy failed"; }
+  setTimeout(() => (b.textContent = "Copy"), 1500);
+};
 
 let searchDelay;
 $("q").oninput = () => { clearTimeout(searchDelay); searchDelay = setTimeout(loadCalls, 200); };
