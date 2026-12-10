@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>German Tutor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%232563eb%22/%3E%3Ctext x=%2232%22 y=%2244%22 font-family=%22Arial,sans-serif%22 font-size=%2232%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23fff%22%3EDE%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #F3F5F8; --surface: #FFFFFF; --ink: #16202E; --muted: #617086;
+    --line: #DCE1E9; --hover: #E9EDF3; --accent: #2348A6; --live: #C8322B; --fix: #FFF4D6;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0F141B; --surface: #161D27; --ink: #E7ECF3; --muted: #8C99AC;
+      --line: #27313F; --hover: #1E2734; --accent: #8FB0FF; --live: #FF6B5E; --fix: #3A3220;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink);
+         font: 14px/1.4 system-ui, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bar { display: flex; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .bar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+  .bar a { color: var(--accent); }
+  #status { margin-inline-start: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 680px; padding: 10px 14px; border-radius: 12px; font-size: 18px; line-height: 1.45; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: var(--bg); }
+  .assistant { align-self: flex-start; border: 1px solid var(--line); }
+  .fix { display: block; margin: -4px -8px 8px; padding: 6px 8px; border-radius: 8px; background: var(--fix); font-size: 16px; }
+  .empty { color: var(--muted); margin: auto; text-align: center; }
+  form { display: flex; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); }
+  #text { flex: 1; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .btn { padding: 8px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; font-weight: 550; }
+  .btn:hover { background: var(--hover); }
+  #talk { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  #talk.on { background: var(--live); border-color: var(--live); }
+</style>
+
+<div class="bar">
+  <h1>German Tutor</h1>
+  <a href="/">← Translator</a>
+  <label><input type="checkbox" id="voice" checked> Speak replies</label>
+  <button id="reset" class="btn">New chat</button>
+  <span id="status" role="status"></span>
+</div>
+<div id="chat" aria-live="polite"><p class="empty">Press <b>Talk</b> and say something in German.<br>Mistakes get corrected in yellow.</p></div>
+<form id="form">
+  <button type="button" id="talk" class="btn">🎤 Talk</button>
+  <input id="text" placeholder="…or type in German" aria-label="Message" autocomplete="off" lang="de">
+  <button class="btn">Send</button>
+</form>
+
+<script>
+const $ = id => document.getElementById(id);
+let history = [], tokens = 0, busy = false;
+
+function show(role, text) {
+  $("chat").querySelector(".empty")?.remove();
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  const lines = text.split("\n");
+  if (role === "assistant" && lines[0].startsWith("✏️")) {  // first line is the correction
+    const fix = document.createElement("span");
+    fix.className = "fix";
+    fix.textContent = lines.shift();
+    div.append(fix);
+  }
+  div.append(lines.join("\n").trim());
+  $("chat").append(div);
+  div.scrollIntoView({ block: "end" });
+  return lines.join(" ");
+}
+
+function speak(text) {
+  if (!$("voice").checked || !text.trim()) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "de-DE";
+  speechSynthesis.speak(u);
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  busy = true;
+  show("user", text);
+  history.push({ role: "user", content: text });
+  $("status").textContent = "Thinking…";
+  try {
+    const r = await fetch("/tutor", { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ messages: history.slice(-6) }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error?.message || data.error || r.status);
+    history.push({ role: "assistant", content: data.reply });
+    tokens += data.usage.total_tokens || 0;
+    $("status").textContent = `${tokens.toLocaleString()} tokens this chat`;
+    speak(show("assistant", data.reply));
+  } catch (e) {
+    history.pop();  // let the same sentence be sent again
+    $("status").textContent = "Error: " + e.message;
+  }
+  busy = false;
+}
+
+$("form").onsubmit = e => { e.preventDefault(); send($("text").value); $("text").value = ""; };
+$("reset").onclick = () => { history = []; tokens = 0; $("chat").innerHTML = ""; $("status").textContent = ""; };
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Recognition) {
+  $("talk").hidden = true;  // Firefox: typing still works
+} else {
+  const rec = new Recognition();
+  rec.lang = "de-DE";
+  rec.onresult = e => send(e.results[0][0].transcript);
+  rec.onend = () => $("talk").classList.remove("on");
+  rec.onerror = e => { if (e.error !== "no-speech") $("status").textContent = "Mic error: " + e.error; };
+  $("talk").onclick = () => {
+    if ($("talk").classList.contains("on")) return rec.stop();
+    speechSynthesis.cancel();  // don't let the mic hear the tutor
+    $("talk").classList.add("on");
+    rec.start();
+  };
+}
+</script>

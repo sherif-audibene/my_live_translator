@@ -26,6 +26,15 @@ PORT = int(os.environ.get("PORT", 8765))
 PUBLIC_HOST = os.environ.get("PUBLIC_HOST")    # e.g. translator.example.com, when behind an HTTPS proxy
 PASSWORD = os.environ.get("APP_PASSWORD")      # if set, every request needs it (HTTP Basic, any username)
 LANGS = {"en", "ar", "de"}
+PAGES = {"/": "index.html", "/tutor": "tutor.html"}
+TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-nano")  # cheapest text model; override if OpenAI retires it
+TUTOR_PROMPT = (
+    "You are a friendly German tutor having a spoken conversation with a learner (level B1). "
+    "Their words come from speech recognition: ignore capitalisation and punctuation. "
+    "If their last message has a grammar or word-choice mistake, start with one line: "
+    "'✏️ <corrected sentence> (<very short reason in English>)'. "
+    "Then reply in simple German, at most 2 short sentences, ending with a question that keeps the talk going."
+)
 db = None
 
 
@@ -85,6 +94,18 @@ def mint_soniox_token():
                      {"usage_type": "transcribe_websocket", "expires_in_seconds": 60, "single_use": True})
 
 
+def ask_tutor(history):
+    # ponytail: only the last 6 turns go out, so each turn costs the same however long the talk runs
+    messages = [{"role": "system", "content": TUTOR_PROMPT}, *history[-6:]]
+    status, body = post_json("https://api.openai.com/v1/chat/completions", os.environ["OPENAI_API_KEY"],
+                             {"model": TUTOR_MODEL, "messages": messages, "max_completion_tokens": 400,
+                              "reasoning_effort": "minimal"})
+    if status != 200:
+        return status, body
+    data = json.loads(body)
+    return 200, {"reply": data["choices"][0]["message"]["content"], "usage": data.get("usage", {})}
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, body, headers=(), ctype="application/json"):
         if not isinstance(body, bytes):
@@ -135,8 +156,8 @@ class Handler(BaseHTTPRequestHandler):
         method = self.command
         call = re.fullmatch(r"/calls/(\d+)", path)
         try:
-            if method == "GET" and path == "/":
-                with open(os.path.join(ROOT, "index.html"), "rb") as f:
+            if method == "GET" and path in PAGES:
+                with open(os.path.join(ROOT, PAGES[path]), "rb") as f:
                     page = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -153,6 +174,14 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(400, {"error": "Soniox is not set up on this server (SONIOX_API_KEY is missing)"})
                     return self.reply(*mint_soniox_token())
                 return self.reply(*mint_openai_token(data["lang"], bool(data.get("original"))))
+
+            if method == "POST" and path == "/tutor":
+                history = self.json_body().get("messages")
+                if not (isinstance(history, list) and history and all(
+                        isinstance(m, dict) and m.get("role") in ("user", "assistant")
+                        and isinstance(m.get("content"), str) and len(m["content"]) <= 2000 for m in history)):
+                    return self.reply(400, {"error": "messages must be a list of user/assistant turns"})
+                return self.reply(*ask_tutor([{"role": m["role"], "content": m["content"]} for m in history]))
 
             if method == "GET" and path == "/calls":
                 q = f"%{parse_qs(query).get('q', [''])[0]}%"
