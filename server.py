@@ -44,7 +44,9 @@ TUTOR_PROMPT = (
     "Example. Learner: 'gestern ich habe gegangen in die stadt'. You:\n"
     "✏️ gestern ich habe → gestern bin ich (verb second, then subject)\n"
     "✏️ habe gegangen → bin gegangen (gehen takes sein)\n"
-    "Richtig ist: Gestern bin ich in die Stadt gegangen. Sag den Satz bitte noch einmal."
+    "Richtig ist: Gestern bin ich in die Stadt gegangen. Sag den Satz bitte noch einmal.\n"
+    "Example. Learner (now correct): 'gestern bin ich in die stadt gegangen'. You:\n"
+    "Sehr gut! Neue Aufgabe: Sag im Perfekt: Ich fahre mit dem Bus nach Hause."
 )
 
 TTS_VOICE = "de-DE-KatjaNeural"
