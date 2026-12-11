@@ -17,6 +17,9 @@ pipeline {
     AZURE_SPEECH_REGION = 'germanywestcentral'  // region of the Azure Speech resource
   }
 
+  // Builds on every push: GitHub calls https://jenkins.sherifs.de/github-webhook/ (repo webhook).
+  triggers { githubPush() }
+
   options {
     timestamps()
     disableConcurrentBuilds()
