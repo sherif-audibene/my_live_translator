@@ -44,6 +44,10 @@ assert call("PUT", f"/chats/{created['id']}", {"messages": turns})[0] == 200
 assert j(call("GET", f"/chats/{created['id']}"))[1]["messages"] == turns
 assert j(call("GET", "/chats"))[1][0]["preview"] == "Ich bin gehen"
 assert call("PUT", "/chats/999", {"messages": turns})[0] == 404
+assert j(call("GET", "/speak"))[1]["chars"] == 0
+server.tts_chars(12)
+server.tts_chars(30)
+assert j(call("GET", "/speak"))[1]["chars"] == 42, "Katja characters add up per month"
 os.environ.pop("AZURE_SPEECH_KEY", None)
 assert call("POST", "/speak", {"text": "Hallo"})[0] == 501, "no Azure key: the page falls back to the browser voice"
 os.environ["AZURE_SPEECH_KEY"] = "test"

@@ -62,6 +62,7 @@ def open_db(path):
             started_at TEXT NOT NULL,
             messages TEXT NOT NULL DEFAULT '[]')"""  # tutor turns: [{"role": "user"|"assistant", "content": ...}]
     )
+    db.execute("CREATE TABLE IF NOT EXISTS tts_usage (month TEXT PRIMARY KEY, chars INTEGER NOT NULL)")  # Katja characters per month
     for column in (
         "marks TEXT NOT NULL DEFAULT '[]'",  # where each phrase ends in both texts: [[original_end, translation_end], ...]
         "title TEXT NOT NULL DEFAULT ''",    # name typed by the user; empty = the page shows the first words instead
@@ -72,6 +73,15 @@ def open_db(path):
         except sqlite3.OperationalError:
             pass  # already there
     db.commit()
+
+
+def tts_chars(add=0):
+    month = now()[:7]  # Azure's free quota resets monthly (UTC)
+    if add:
+        db.execute("INSERT INTO tts_usage VALUES (?, ?) ON CONFLICT(month) DO UPDATE SET chars = chars + ?", (month, add, add))
+        db.commit()
+    row = db.execute("SELECT chars FROM tts_usage WHERE month = ?", (month,)).fetchone()
+    return {"month": month, "chars": row["chars"] if row else 0}
 
 
 def now():
@@ -239,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
                         db.commit()
                         return self.reply(200, {"ok": True}) if cur.rowcount else self.reply(404, {"error": "chat not found"})
 
+            if method == "GET" and path == "/speak":
+                return self.reply(200, tts_chars())
+
             if method == "POST" and path == "/speak":
                 if not os.environ.get("AZURE_SPEECH_KEY"):
                     return self.reply(501, {"error": "AZURE_SPEECH_KEY is not set; the page uses the browser voice"})
@@ -246,7 +259,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(text, str) or not 0 < len(text) <= 1000:
                     return self.reply(400, {"error": "text must be 1-1000 characters"})
                 status, audio = speak_katja(text)
-                return self.reply(status, audio, ctype="audio/mpeg" if status == 200 else "application/json")
+                if status != 200:
+                    return self.reply(status, audio)
+                # ponytail: counts the text we send; Azure's own meter may differ slightly
+                return self.reply(200, audio, [("X-Chars-This-Month", str(tts_chars(len(text))["chars"]))], "audio/mpeg")
 
             if method == "GET" and path == "/calls":
                 q = f"%{parse_qs(query).get('q', [''])[0]}%"
