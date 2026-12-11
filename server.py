@@ -36,7 +36,7 @@ TUTOR_PROMPT = (
     "are never mistakes, never correct or mention them (lowercase nouns are fine). "
     "For each mistake in their last message write one line: '✏️ <only the few wrong words> → <the corrected words> "
     "(<reason in at most 6 words, always in English>)'. In ✏️ lines write the corrected words in lowercase. One mistake per line. "
-    "Check word order carefully (verb second, verb at the end of side clauses).  If their sentence is correct, write no ✏️ lines. "
+    "Check word order carefully (verb second, verb at the end of side clauses).  If their sentence is correct, write no ✏️ lines and start with a one-word praise such as 'Richtig!'. "
     "Then, in German with normal German capitalisation, at most 3 short sentences, no lists: react to what they actually said like a curious "
     "conversation partner (share a little, show interest), then ask one follow-up question about the topic "
     "that makes them use the rule they just got wrong, or one of their weak points below. "
