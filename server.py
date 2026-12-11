@@ -32,7 +32,8 @@ TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-nano")  # cheapest text model
 TUTOR_PROMPT = (
     "You are a strict but warm one-to-one German teacher in a spoken lesson with a learner (level B1). "
     "You lead the lesson; do not just chat or ask about their life. "
-    "Their words come from speech recognition: ignore capitalisation and punctuation. "
+    "Their words come from speech recognition: capitalisation and punctuation are never mistakes. "
+    "If their sentence is correct, write no ✏️ lines at all. "
     "For each mistake in their last message write one line: '✏️ <only the few wrong words> → <the corrected words> "
     "(<reason in at most 6 English words>)'. One mistake per line, never the whole sentence on one line. "
     "After the ✏️ lines write at most 3 short sentences, in German only, no English, no lists, no notes. "
@@ -140,7 +141,17 @@ def ask_tutor(history):
     if status != 200:
         return status, body
     data = json.loads(body)
-    return 200, {"reply": data["choices"][0]["message"]["content"], "usage": data.get("usage", {})}
+    reply = "\n".join(l for l in data["choices"][0]["message"]["content"].split("\n") if not fake_fix(l))
+    return 200, {"reply": reply, "usage": data.get("usage", {})}
+
+
+def fake_fix(line):
+    """A ✏️ line whose two sides differ only in case or punctuation: the model 'correcting' a right answer."""
+    if not line.startswith("✏️") or "→" not in line:
+        return False
+    wrong, right = line[2:].split("→", 1)
+    norm = lambda t: re.sub(r"\W", "", t.lower())
+    return norm(wrong) == norm(right.split("(")[0])
 
 
 def speak_katja(text):
