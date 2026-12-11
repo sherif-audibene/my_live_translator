@@ -2,10 +2,11 @@
 // The app listens on 127.0.0.1:$PORT; a Cloudflare Tunnel ingress
 // ($PUBLIC_HOST -> http://localhost:$PORT) provides the public HTTPS address.
 //
-// Needs three "Secret text" credentials in Jenkins:
+// Needs four "Secret text" credentials in Jenkins:
 //   live-translator-openai-key   the OpenAI API key
 //   live-translator-soniox-key   the Soniox API key
 //   live-translator-password     the password asked for when opening the page
+//   live-translator-azure-speech-key  Azure Speech key for the tutor's Katja voice
 pipeline {
   agent any
 
@@ -13,6 +14,7 @@ pipeline {
     DEPLOY_DIR = '/opt/live-translator'
     PUBLIC_HOST = 'translate.sherifs.de'
     PORT = '6304'
+    AZURE_SPEECH_REGION = 'germanywestcentral'  // region of the Azure Speech resource
   }
 
   options {
@@ -35,7 +37,8 @@ pipeline {
         withCredentials([
           string(credentialsId: 'live-translator-openai-key', variable: 'OPENAI_API_KEY'),
           string(credentialsId: 'live-translator-soniox-key', variable: 'SONIOX_API_KEY'),
-          string(credentialsId: 'live-translator-password', variable: 'APP_PASSWORD')
+          string(credentialsId: 'live-translator-password', variable: 'APP_PASSWORD'),
+          string(credentialsId: 'live-translator-azure-speech-key', variable: 'AZURE_SPEECH_KEY')
         ]) {
           sh '''
             mkdir -p "$DEPLOY_DIR" 2>/dev/null || {
@@ -53,7 +56,8 @@ pipeline {
 
             # Secrets go to .env (readable by the jenkins user only) so Monit can restart the app after a reboot.
             (umask 077 && python3 -c 'import os, shlex
-for k in ("OPENAI_API_KEY", "SONIOX_API_KEY", "APP_PASSWORD", "PORT", "PUBLIC_HOST"):
+for k in ("OPENAI_API_KEY", "SONIOX_API_KEY", "APP_PASSWORD", "PORT", "PUBLIC_HOST",
+          "AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"):
     print("export %s=%s" % (k, shlex.quote(os.environ[k])))' > .env)
 
             # JENKINS_NODE_COOKIE stops Jenkins from killing the app when the build ends.

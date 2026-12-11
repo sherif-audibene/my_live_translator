@@ -17,6 +17,7 @@ import re
 import sqlite3
 import urllib.error
 import urllib.request
+from xml.sax.saxutils import escape
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs
@@ -35,6 +36,7 @@ TUTOR_PROMPT = (
     "'✏️ <corrected sentence> (<very short reason in English>)'. "
     "Then reply in simple German, at most 2 short sentences, ending with a question that keeps the talk going."
 )
+TTS_VOICE = "de-DE-KatjaNeural"
 db = None
 
 
@@ -104,6 +106,22 @@ def ask_tutor(history):
         return status, body
     data = json.loads(body)
     return 200, {"reply": data["choices"][0]["message"]["content"], "usage": data.get("usage", {})}
+
+
+def speak_katja(text):
+    # Azure Speech free tier: 500k characters a month, plenty for tutor replies.
+    ssml = f'<speak version="1.0" xml:lang="de-DE"><voice name="{TTS_VOICE}">{escape(text)}</voice></speak>'
+    req = urllib.request.Request(
+        f"https://{os.environ.get('AZURE_SPEECH_REGION', 'germanywestcentral')}.tts.speech.microsoft.com/cognitiveservices/v1",
+        data=ssml.encode(),
+        headers={"Ocp-Apim-Subscription-Key": os.environ["AZURE_SPEECH_KEY"], "Content-Type": "application/ssml+xml",
+                 "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3", "User-Agent": "live-translator"},
+    )
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -182,6 +200,15 @@ class Handler(BaseHTTPRequestHandler):
                         and isinstance(m.get("content"), str) and len(m["content"]) <= 2000 for m in history)):
                     return self.reply(400, {"error": "messages must be a list of user/assistant turns"})
                 return self.reply(*ask_tutor([{"role": m["role"], "content": m["content"]} for m in history]))
+
+            if method == "POST" and path == "/speak":
+                if not os.environ.get("AZURE_SPEECH_KEY"):
+                    return self.reply(501, {"error": "AZURE_SPEECH_KEY is not set; the page uses the browser voice"})
+                text = self.json_body().get("text")
+                if not isinstance(text, str) or not 0 < len(text) <= 1000:
+                    return self.reply(400, {"error": "text must be 1-1000 characters"})
+                status, audio = speak_katja(text)
+                return self.reply(status, audio, ctype="audio/mpeg" if status == 200 else "application/json")
 
             if method == "GET" and path == "/calls":
                 q = f"%{parse_qs(query).get('q', [''])[0]}%"

@@ -14,7 +14,7 @@ Two engines, switchable in the page:
 - Saved calls can be named; until then they go by their first words
 - In a saved Soniox call, selecting text on one side highlights the matching phrases on the other
 - Adjustable transcript font and size
-- **German tutor** at `/tutor`: talk in German, get your mistakes corrected and a short spoken reply. Speech recognition and voice run in the browser for free; only the last 6 text turns go to OpenAI (`gpt-5-nano`, change with `TUTOR_MODEL`), so a turn costs a tiny fraction of a cent. Works best in Chrome.
+- **German tutor** at `/tutor`: talk in German, get your mistakes corrected and a short spoken reply. Speech recognition and voice run in the browser for free; only the last 6 text turns go to OpenAI (`gpt-5-nano`, change with `TUTOR_MODEL`), so a turn costs a tiny fraction of a cent. Works best in Chrome. Replies are read by Azure's `de-DE-KatjaNeural` voice when `AZURE_SPEECH_KEY` (and `AZURE_SPEECH_REGION`, default `germanywestcentral`) are set, free up to 500k characters a month; otherwise by the browser's voice.
 
 ## Run
 

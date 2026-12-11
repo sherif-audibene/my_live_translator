@@ -74,13 +74,23 @@ function show(role, text) {
   return lines.join(" ");
 }
 
-function speak(text) {
+let audio = new Audio();
+async function speak(text) {
   if (!$("voice").checked || !text.trim()) return;
-  speechSynthesis.cancel();
+  stopVoice();
+  try {  // Katja from the server; the browser voice if the server has no Azure key or fails
+    const r = await fetch("/speak", { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error(r.status);
+    URL.revokeObjectURL(audio.src);
+    audio.src = URL.createObjectURL(await r.blob());
+    return await audio.play();
+  } catch {}
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "de-DE";
   speechSynthesis.speak(u);
 }
+function stopVoice() { audio.pause(); speechSynthesis.cancel(); }
 
 async function send(text) {
   text = text.trim();
@@ -119,7 +129,7 @@ if (!Recognition) {
   rec.onerror = e => { if (e.error !== "no-speech") $("status").textContent = "Mic error: " + e.error; };
   $("talk").onclick = () => {
     if ($("talk").classList.contains("on")) return rec.stop();
-    speechSynthesis.cancel();  // don't let the mic hear the tutor
+    stopVoice();  // don't let the mic hear the tutor
     $("talk").classList.add("on");
     rec.start();
   };
