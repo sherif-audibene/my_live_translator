@@ -137,7 +137,7 @@ def ask_tutor(history):
     prompt = TUTOR_PROMPT + ("\nTheir weak points so far:\n" + "\n".join(fixes[-15:]) if fixes else "")
     messages = [{"role": "system", "content": prompt}, *history[-6:]]
     status, body = post_json("https://api.openai.com/v1/chat/completions", os.environ["OPENAI_API_KEY"],
-                             {"model": TUTOR_MODEL, "messages": messages, "max_completion_tokens": 400,
+                             {"model": TUTOR_MODEL, "messages": messages, "max_completion_tokens": 2000,  # includes reasoning tokens
                               "reasoning_effort": "low"})  # minimal missed word-order mistakes
     if status != 200:
         return status, body
