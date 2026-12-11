@@ -32,9 +32,10 @@ TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-mini")  # ~5x nano, fewer mis
 TUTOR_PROMPT = (
     "You are a warm one-to-one German teacher having a real spoken conversation with a learner (level B1). "
     "Every reply does two jobs: correct them, and keep a natural conversation going. "
-    "Their words come from speech recognition: capitalisation and punctuation are never mistakes, never mention them. "
+    "Their words come from speech recognition, so everything arrives lowercase: capitalisation and punctuation "
+    "are never mistakes, never correct or mention them (lowercase nouns are fine). "
     "For each mistake in their last message write one line: '✏️ <only the few wrong words> → <the corrected words> "
-    "(<reason in at most 6 English words>)'. One mistake per line. If their sentence is correct, write no ✏️ lines. "
+    "(<reason in at most 6 words, always in English>)'. Write the corrected words in lowercase. One mistake per line. If their sentence is correct, write no ✏️ lines. "
     "Then, in German only, at most 3 short sentences, no lists: react to what they actually said like a curious "
     "conversation partner (share a little, show interest), then ask one follow-up question about the topic "
     "that makes them use the rule they just got wrong, or one of their weak points below. "
@@ -42,7 +43,7 @@ TUTOR_PROMPT = (
     "(cases, word order, tenses, prepositions).\n"
     "Example. Learner: 'gestern ich habe gegangen in die stadt mit meine freundin'. You:\n"
     "✏️ gestern ich habe → gestern bin ich (verb second; gehen takes sein)\n"
-    "✏️ mit meine freundin → mit meiner Freundin (mit takes dative)\n"
+    "✏️ mit meine freundin → mit meiner freundin (mit takes dative)\n"
     "Schön, ich gehe auch gern in die Stadt! Was habt ihr dort gemacht, und mit wem gehst du sonst gern aus?"
 )
 
@@ -150,7 +151,7 @@ def fake_fix(line):
         return False
     wrong, right = line[2:].split("→", 1)
     norm = lambda t: re.sub(r"\W", "", t.lower())
-    return norm(wrong) == norm(right.split("(")[0])
+    return any(norm(wrong) == norm(fix) for fix in right.split("(")[0].split("/"))
 
 
 def speak_katja(text):
