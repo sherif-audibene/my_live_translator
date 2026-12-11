@@ -77,7 +77,7 @@ function show(role, text) {
   const div = document.createElement("div");
   div.className = "msg " + role;
   const lines = text.split("\n");
-  if (role === "assistant" && lines[0].startsWith("✏️")) {  // first line is the correction
+  while (role === "assistant" && lines[0]?.startsWith("✏️")) {  // leading lines are corrections
     const fix = document.createElement("span");
     fix.className = "fix";
     fix.textContent = lines.shift();
@@ -132,7 +132,7 @@ async function send(text) {
   $("status").textContent = "Thinking…";
   try {
     const r = await fetch("/tutor", { method: "POST", headers: json,
-                                      body: JSON.stringify({ messages: history.slice(-6) }) });
+                                      body: JSON.stringify({ messages: history.slice(-20) }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error?.message || data.error || r.status);
     history.push({ role: "assistant", content: data.reply });

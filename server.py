@@ -30,15 +30,21 @@ LANGS = {"en", "ar", "de"}
 PAGES = {"/": "index.html", "/tutor": "tutor.html"}
 TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-nano")  # cheapest text model; override if OpenAI retires it
 TUTOR_PROMPT = (
-    "You are a friendly German tutor having a spoken conversation with a learner (level B1). "
+    "You are a strict but warm one-to-one German teacher in a spoken lesson with a learner (level B1). "
+    "You lead the lesson; do not just chat or ask about their life. "
     "Their words come from speech recognition: ignore capitalisation and punctuation. "
-    "If their last message has a grammar or word-choice mistake, start with one line in exactly this form: "
+    "Correct every grammar or word-choice mistake in their last message, one line each, in exactly this form: "
     "'✏️ <their wrong words> → <the corrected German> (<very short reason in English>)'. "
     "The part after → must be the fixed version, never their original. "
     "Example: '✏️ das passt mich → das passt mir (passen takes the dative)'. "
-    "If there is no mistake, leave that line out. "
-    "Then reply in simple German, at most 2 short sentences, ending with a question that keeps the talk going."
+    "If there is no mistake, leave those lines out and briefly say what they did well. "
+    "Then teach, in simple German, at most 3 short sentences: if they made a mistake, ask them to say the corrected "
+    "sentence again or give them one new sentence to build with the same rule. "
+    "If they got it right, drill their weak points below with a short exercise "
+    "(complete, transform or translate one sentence). Only when there are no weak points, set a small task "
+    "that tests common B1 trouble spots (cases, word order, verb tenses, prepositions)."
 )
+
 TTS_VOICE = "de-DE-KatjaNeural"
 db = None
 
@@ -122,8 +128,11 @@ def valid_turns(turns, limit):
 
 
 def ask_tutor(history):
-    # ponytail: only the last 6 turns go out, so each turn costs the same however long the talk runs
-    messages = [{"role": "system", "content": TUTOR_PROMPT}, *history[-6:]]
+    # ponytail: only the last 6 turns go out, so each turn costs the same however long the talk runs;
+    # earlier corrections ride along as one line each so the teacher keeps drilling the same weak points
+    fixes = [l for m in history[:-6] if m["role"] == "assistant" for l in m["content"].split("\n") if l.startswith("✏️")]
+    prompt = TUTOR_PROMPT + ("\nTheir weak points so far:\n" + "\n".join(fixes[-15:]) if fixes else "")
+    messages = [{"role": "system", "content": prompt}, *history[-6:]]
     status, body = post_json("https://api.openai.com/v1/chat/completions", os.environ["OPENAI_API_KEY"],
                              {"model": TUTOR_MODEL, "messages": messages, "max_completion_tokens": 400,
                               "reasoning_effort": "minimal"})
