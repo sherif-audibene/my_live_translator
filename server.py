@@ -138,7 +138,7 @@ def ask_tutor(history):
     messages = [{"role": "system", "content": prompt}, *history[-6:]]
     status, body = post_json("https://api.openai.com/v1/chat/completions", os.environ["OPENAI_API_KEY"],
                              {"model": TUTOR_MODEL, "messages": messages, "max_completion_tokens": 400,
-                              "reasoning_effort": "minimal"})
+                              "reasoning_effort": "low"})  # minimal missed word-order mistakes
     if status != 200:
         return status, body
     data = json.loads(body)
