@@ -28,7 +28,7 @@ PUBLIC_HOST = os.environ.get("PUBLIC_HOST")    # e.g. translator.example.com, wh
 PASSWORD = os.environ.get("APP_PASSWORD")      # if set, every request needs it (HTTP Basic, any username)
 LANGS = {"en", "ar", "de"}
 PAGES = {"/": "index.html", "/tutor": "tutor.html"}
-TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-nano")  # cheapest text model; override if OpenAI retires it
+TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-mini")  # ~5x nano, fewer missed corrections; override if OpenAI retires it
 TUTOR_PROMPT = (
     "You are a strict but warm one-to-one German teacher in a spoken lesson with a learner (level B1). "
     "You lead the lesson; do not just chat or ask about their life. "
