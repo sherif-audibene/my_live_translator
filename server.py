@@ -32,8 +32,11 @@ TUTOR_MODEL = os.environ.get("TUTOR_MODEL", "gpt-5-nano")  # cheapest text model
 TUTOR_PROMPT = (
     "You are a friendly German tutor having a spoken conversation with a learner (level B1). "
     "Their words come from speech recognition: ignore capitalisation and punctuation. "
-    "If their last message has a grammar or word-choice mistake, start with one line: "
-    "'✏️ <corrected sentence> (<very short reason in English>)'. "
+    "If their last message has a grammar or word-choice mistake, start with one line in exactly this form: "
+    "'✏️ <their wrong words> → <the corrected German> (<very short reason in English>)'. "
+    "The part after → must be the fixed version, never their original. "
+    "Example: '✏️ das passt mich → das passt mir (passen takes the dative)'. "
+    "If there is no mistake, leave that line out. "
     "Then reply in simple German, at most 2 short sentences, ending with a question that keeps the talk going."
 )
 TTS_VOICE = "de-DE-KatjaNeural"
@@ -52,6 +55,12 @@ def open_db(path):
             lang TEXT NOT NULL,
             original TEXT NOT NULL DEFAULT '',
             translation TEXT NOT NULL DEFAULT '')"""
+    )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS chats (
+            id INTEGER PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            messages TEXT NOT NULL DEFAULT '[]')"""  # tutor turns: [{"role": "user"|"assistant", "content": ...}]
     )
     for column in (
         "marks TEXT NOT NULL DEFAULT '[]'",  # where each phrase ends in both texts: [[original_end, translation_end], ...]
@@ -94,6 +103,12 @@ def mint_soniox_token():
     # Short-lived and single-use: it only has to survive until the browser opens its connection.
     return post_json("https://api.soniox.com/v1/auth/temporary-api-key", os.environ["SONIOX_API_KEY"],
                      {"usage_type": "transcribe_websocket", "expires_in_seconds": 60, "single_use": True})
+
+
+def valid_turns(turns, limit):
+    return isinstance(turns, list) and 0 < len(turns) <= limit and all(
+        isinstance(m, dict) and set(m) == {"role", "content"} and m["role"] in ("user", "assistant")
+        and isinstance(m["content"], str) and len(m["content"]) <= 2000 for m in turns)
 
 
 def ask_tutor(history):
@@ -195,11 +210,34 @@ class Handler(BaseHTTPRequestHandler):
 
             if method == "POST" and path == "/tutor":
                 history = self.json_body().get("messages")
-                if not (isinstance(history, list) and history and all(
-                        isinstance(m, dict) and m.get("role") in ("user", "assistant")
-                        and isinstance(m.get("content"), str) and len(m["content"]) <= 2000 for m in history)):
+                if not valid_turns(history, 20):
                     return self.reply(400, {"error": "messages must be a list of user/assistant turns"})
-                return self.reply(*ask_tutor([{"role": m["role"], "content": m["content"]} for m in history]))
+                return self.reply(*ask_tutor(history))
+
+            chat = re.fullmatch(r"/chats(?:/(\d+))?", path)
+            if chat:  # saved tutor conversations
+                chat_id = chat.group(1) and int(chat.group(1))
+                if method == "GET" and not chat_id:
+                    rows = db.execute("SELECT id, started_at, messages FROM chats ORDER BY id DESC").fetchall()
+                    return self.reply(200, [{"id": r["id"], "started_at": r["started_at"],
+                                             "preview": json.loads(r["messages"])[0]["content"][:60]} for r in rows])
+                if method == "GET":
+                    row = db.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+                    if not row:
+                        return self.reply(404, {"error": "chat not found"})
+                    return self.reply(200, {**dict(row), "messages": json.loads(row["messages"])})
+                if method in ("POST", "PUT"):
+                    turns = self.json_body().get("messages")
+                    if not valid_turns(turns, 1000):
+                        return self.reply(400, {"error": "messages must be a list of user/assistant turns"})
+                    if method == "POST" and not chat_id:
+                        cur = db.execute("INSERT INTO chats (started_at, messages) VALUES (?, ?)", (now(), json.dumps(turns)))
+                        db.commit()
+                        return self.reply(201, {"id": cur.lastrowid})
+                    if method == "PUT" and chat_id:
+                        cur = db.execute("UPDATE chats SET messages = ? WHERE id = ?", (json.dumps(turns), chat_id))
+                        db.commit()
+                        return self.reply(200, {"ok": True}) if cur.rowcount else self.reply(404, {"error": "chat not found"})
 
             if method == "POST" and path == "/speak":
                 if not os.environ.get("AZURE_SPEECH_KEY"):

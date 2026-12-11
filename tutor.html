@@ -19,7 +19,8 @@
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink);
          font: 14px/1.4 system-ui, sans-serif; }
-  button, input { font: inherit; color: inherit; }
+  select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); max-width: 260px; }
+  button, input, select { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .bar { display: flex; gap: 12px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); }
   .bar h1 { margin: 0; font-size: 15px; font-weight: 650; }
@@ -43,6 +44,13 @@
   <h1>German Tutor</h1>
   <a href="/">← Translator</a>
   <label><input type="checkbox" id="voice" checked> Speak replies</label>
+  <label>Speed
+    <select id="speed">
+      <option value="0.7">Slow</option><option value="0.85">A bit slow</option>
+      <option value="1" selected>Normal</option><option value="1.15">Fast</option>
+    </select>
+  </label>
+  <select id="past" aria-label="Saved chats"><option value="">Saved chats…</option></select>
   <button id="reset" class="btn">New chat</button>
   <span id="status" role="status"></span>
 </div>
@@ -55,7 +63,10 @@
 
 <script>
 const $ = id => document.getElementById(id);
-let history = [], tokens = 0, busy = false;
+let history = [], tokens = 0, busy = false, chatId = null;
+const json = { "Content-Type": "application/json" };
+$("speed").value = localStorage.tutorSpeed || "1";
+$("speed").onchange = () => { localStorage.tutorSpeed = $("speed").value; audio.playbackRate = +$("speed").value; };
 
 function show(role, text) {
   $("chat").querySelector(".empty")?.remove();
@@ -79,15 +90,17 @@ async function speak(text) {
   if (!$("voice").checked || !text.trim()) return;
   stopVoice();
   try {  // Katja from the server; the browser voice if the server has no Azure key or fails
-    const r = await fetch("/speak", { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await fetch("/speak", { method: "POST", headers: json,
                                       body: JSON.stringify({ text }) });
     if (!r.ok) throw new Error(r.status);
     URL.revokeObjectURL(audio.src);
     audio.src = URL.createObjectURL(await r.blob());
+    audio.playbackRate = +$("speed").value;  // keeps the pitch, so slow Katja doesn't sound drunk
     return await audio.play();
   } catch {}
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "de-DE";
+  u.rate = +$("speed").value;
   speechSynthesis.speak(u);
 }
 function stopVoice() { audio.pause(); speechSynthesis.cancel(); }
@@ -100,7 +113,7 @@ async function send(text) {
   history.push({ role: "user", content: text });
   $("status").textContent = "Thinking…";
   try {
-    const r = await fetch("/tutor", { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await fetch("/tutor", { method: "POST", headers: json,
                                       body: JSON.stringify({ messages: history.slice(-6) }) });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error?.message || data.error || r.status);
@@ -108,6 +121,7 @@ async function send(text) {
     tokens += data.usage.total_tokens || 0;
     $("status").textContent = `${tokens.toLocaleString()} tokens this chat`;
     speak(show("assistant", data.reply));
+    save();
   } catch (e) {
     history.pop();  // let the same sentence be sent again
     $("status").textContent = "Error: " + e.message;
@@ -116,7 +130,37 @@ async function send(text) {
 }
 
 $("form").onsubmit = e => { e.preventDefault(); send($("text").value); $("text").value = ""; };
-$("reset").onclick = () => { history = []; tokens = 0; $("chat").innerHTML = ""; $("status").textContent = ""; };
+async function save() {
+  try {
+    const r = await fetch(chatId ? `/chats/${chatId}` : "/chats", { method: chatId ? "PUT" : "POST", headers: json,
+                                                                    body: JSON.stringify({ messages: history }) });
+    if (!r.ok) throw new Error(r.status);
+    if (!chatId) { chatId = (await r.json()).id; listChats(); }
+  } catch (e) { $("status").textContent = "Not saved: " + e.message; }
+}
+
+async function listChats() {
+  const chats = await (await fetch("/chats")).json();
+  $("past").length = 1;
+  for (const c of chats)
+    $("past").add(new Option(`${new Date(c.started_at).toLocaleDateString()} · ${c.preview}`, c.id));
+  $("past").value = chatId || "";
+}
+
+function reset() { stopVoice(); history = []; tokens = 0; chatId = null; $("chat").innerHTML = ""; $("status").textContent = ""; }
+
+$("past").onchange = async () => {
+  const id = $("past").value;
+  reset();
+  if (!id) return;
+  const chat = await (await fetch(`/chats/${id}`)).json();
+  chatId = chat.id;
+  history = chat.messages;
+  history.forEach(m => show(m.role, m.content));
+  $("status").textContent = "Saved chat: keep talking to continue it";
+};
+$("reset").onclick = () => { reset(); $("past").value = ""; };
+listChats();
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!Recognition) {
