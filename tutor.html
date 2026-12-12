@@ -58,7 +58,7 @@
   <span id="chars" title="Katja characters used this month; Azure's free tier allows 500,000"></span>
   <span id="status" role="status"></span>
 </div>
-<div id="chat" aria-live="polite"><p class="empty">Press <b>Talk</b>, say something in German, then press <b>Done</b>.<br>Mistakes get corrected in yellow.</p></div>
+<div id="chat" aria-live="polite"><p class="empty">Press <b>Talk</b>, say something in German, then press <b>Done</b> (or use the space bar).<br>Mistakes get corrected in yellow.</p></div>
 <form id="form">
   <button type="button" id="talk" class="btn">🎤 Talk</button>
   <input id="text" placeholder="…or type in German" aria-label="Message" autocomplete="off" lang="de">
@@ -204,5 +204,12 @@ if (!Recognition) {
     listening(true);
     rec.start();
   };
+  // Space = Talk / Done, unless you're typing in the box or using a menu
+  document.addEventListener("keydown", e => {
+    if (e.code !== "Space" || e.repeat || e.target.closest("input, textarea, select")) return;
+    e.preventDefault();
+    document.activeElement.blur();  // or a focused button would also be "clicked" by the same key
+    $("talk").click();
+  });
 }
 </script>
