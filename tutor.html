@@ -58,7 +58,7 @@
   <span id="chars" title="Katja characters used this month; Azure's free tier allows 500,000"></span>
   <span id="status" role="status"></span>
 </div>
-<div id="chat" aria-live="polite"><p class="empty">Press <b>Talk</b> and say something in German.<br>Mistakes get corrected in yellow.</p></div>
+<div id="chat" aria-live="polite"><p class="empty">Press <b>Talk</b>, say something in German, then press <b>Done</b>.<br>Mistakes get corrected in yellow.</p></div>
 <form id="form">
   <button type="button" id="talk" class="btn">🎤 Talk</button>
   <input id="text" placeholder="…or type in German" aria-label="Message" autocomplete="off" lang="de">
@@ -184,15 +184,24 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!Recognition) {
   $("talk").hidden = true;  // Firefox: typing still works
 } else {
+  // Keeps listening through pauses; words show in the box as you speak; pressing Done sends them.
   const rec = new Recognition();
   rec.lang = "de-DE";
-  rec.onresult = e => send(e.results[0][0].transcript);
-  rec.onend = () => $("talk").classList.remove("on");
-  rec.onerror = e => { if (e.error !== "no-speech") $("status").textContent = "Mic error: " + e.error; };
+  rec.continuous = rec.interimResults = true;
+  let before = "", sendOnEnd = false;
+  const listening = on => { $("talk").classList.toggle("on", on); $("talk").textContent = on ? "✅ Done" : "🎤 Talk"; };
+  rec.onresult = e => { $("text").value = (before + " " + [...e.results].map(r => r[0].transcript).join(" ")).trim(); };
+  rec.onend = () => {  // also fires if the browser gives up after a long silence: then the words wait in the box
+    listening(false);
+    if (sendOnEnd) { send($("text").value); $("text").value = ""; }
+    sendOnEnd = false;
+  };
+  rec.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") $("status").textContent = "Mic error: " + e.error; };
   $("talk").onclick = () => {
-    if ($("talk").classList.contains("on")) return rec.stop();
+    if ($("talk").classList.contains("on")) { sendOnEnd = true; return rec.stop(); }
     stopVoice();  // don't let the mic hear the tutor
-    $("talk").classList.add("on");
+    before = $("text").value;  // keep anything already typed or heard before a pause
+    listening(true);
     rec.start();
   };
 }
