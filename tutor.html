@@ -180,36 +180,86 @@ $("past").onchange = async () => {
 $("reset").onclick = () => { reset(); $("past").value = ""; };
 listChats();
 
+// Desktop: the browser's own recogniser. iPad and Android: their recognisers stop early or never start,
+// so there the mic streams to Soniox instead (about $0.12 an hour) until you press Done.
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (!Recognition) {
-  $("talk").hidden = true;  // Firefox: typing still works
-} else {
-  // Keeps listening through pauses; words show in the box as you speak; pressing Done sends them.
+const mobile = /Android|iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let before = "", sendOnEnd = false;
+const listening = on => { $("talk").classList.toggle("on", on); $("talk").textContent = on ? "✅ Done" : "🎤 Talk"; };
+const heard = text => { $("text").value = (before + " " + text).trim(); };
+const finished = () => {  // the words wait in the box unless Done was pressed
+  listening(false);
+  if (sendOnEnd) { send($("text").value); $("text").value = ""; }
+  sendOnEnd = false;
+};
+let startTalk, stopTalk;
+
+if (mobile) {
+  let sock = null, ctx, stream;
+  startTalk = async () => {
+    ctx = new AudioContext();  // made inside the tap, or iOS keeps it silent
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const token = await fetch("/token", { method: "POST", headers: json, body: JSON.stringify({ engine: "soniox", lang: "de" }) })
+        .then(r => r.ok ? r.json() : Promise.reject(new Error("no speech key")));
+      const s = sock = new WebSocket("wss://stt-rt.soniox.com/transcribe-websocket", ["soniox-api-key", token.api_key]);
+      await new Promise((ok, fail) => { s.onopen = ok; s.onerror = () => fail(new Error("could not reach Soniox")); });
+      s.send(JSON.stringify({ model: "stt-rt-v6", audio_format: "pcm_s16le", sample_rate: ctx.sampleRate,
+                              num_channels: 1, language_hints: ["de"] }));
+      let final = "";
+      s.onmessage = ({ data }) => {
+        const msg = JSON.parse(data);
+        if (msg.error_code) { $("status").textContent = "Mic error: " + msg.error_message; return s.close(); }
+        let tail = "";
+        for (const t of msg.tokens ?? []) t.is_final ? final += t.text : tail += t.text;
+        heard(final + tail);
+      };
+      s.onclose = () => { sock = null; stream.getTracks().forEach(t => t.stop()); ctx.close(); finished(); };
+      // ponytail: ScriptProcessor is deprecated but runs everywhere; move to an AudioWorklet if browsers drop it
+      const proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = e => {
+        if (s.readyState !== WebSocket.OPEN) return;
+        const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
+        for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 0x7fff;
+        s.send(pcm.buffer);
+      };
+      ctx.createMediaStreamSource(stream).connect(proc);
+      proc.connect(ctx.destination);  // it only runs when connected; it outputs silence
+    } catch (err) {
+      $("status").textContent = "Mic error: " + err.message;
+      stream?.getTracks().forEach(t => t.stop());
+      ctx.close();
+      sendOnEnd = false;
+      listening(false);
+    }
+  };
+  // An empty message ends the stream: Soniox sends the last words, then closes, which sends them.
+  stopTalk = () => sock?.readyState === WebSocket.OPEN ? sock.send("") : sock?.close();
+} else if (Recognition) {
   const rec = new Recognition();
   rec.lang = "de-DE";
   rec.continuous = rec.interimResults = true;
-  let before = "", sendOnEnd = false;
-  const listening = on => { $("talk").classList.toggle("on", on); $("talk").textContent = on ? "✅ Done" : "🎤 Talk"; };
-  rec.onresult = e => { $("text").value = (before + " " + [...e.results].map(r => r[0].transcript).join(" ")).trim(); };
-  rec.onend = () => {  // also fires if the browser gives up after a long silence: then the words wait in the box
-    listening(false);
-    if (sendOnEnd) { send($("text").value); $("text").value = ""; }
-    sendOnEnd = false;
-  };
+  rec.onresult = e => heard([...e.results].map(r => r[0].transcript).join(" "));
+  rec.onend = finished;  // also fires if the browser gives up after a long silence
   rec.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") $("status").textContent = "Mic error: " + e.error; };
-  $("talk").onclick = () => {
-    if ($("talk").classList.contains("on")) { sendOnEnd = true; return rec.stop(); }
-    stopVoice();  // don't let the mic hear the tutor
-    before = $("text").value;  // keep anything already typed or heard before a pause
-    listening(true);
-    rec.start();
-  };
-  // Space = Talk / Done, unless you're typing in the box or using a menu
-  document.addEventListener("keydown", e => {
-    if (e.code !== "Space" || e.repeat || e.target.closest("input, textarea, select")) return;
-    e.preventDefault();
-    document.activeElement.blur();  // or a focused button would also be "clicked" by the same key
-    $("talk").click();
-  });
+  startTalk = () => rec.start();
+  stopTalk = () => rec.stop();
+} else {
+  $("talk").hidden = true;  // Firefox: typing still works
 }
+
+$("talk").onclick = () => {
+  if ($("talk").classList.contains("on")) { sendOnEnd = true; return stopTalk(); }
+  stopVoice();  // don't let the mic hear the tutor
+  before = $("text").value;  // keep anything already typed or heard before a pause
+  listening(true);
+  startTalk();
+};
+// Space = Talk / Done, unless you're typing in the box or using a menu
+document.addEventListener("keydown", e => {
+  if ($("talk").hidden || e.code !== "Space" || e.repeat || e.target.closest("input, textarea, select")) return;
+  e.preventDefault();
+  document.activeElement.blur();  // or a focused button would also be "clicked" by the same key
+  $("talk").click();
+});
 </script>
